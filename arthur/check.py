@@ -16,6 +16,8 @@ WIRELESS = re.compile(
     r'|libiwinfo.*|rpcd-mod-iwinfo|ucode-mod-nl80211'
     r'|wireless-regdb.*|iw|iw-full|iwinfo|wpa-cli|wavemon|usteer|dawn)$'
 )
+NSS_WIFI_CLIENTS = {'kmod-qca-nss-drv-gre', 'kmod-qca-nss-drv-mirror',
+                    'kmod-qca-nss-drv-eogremgr'}
 
 
 def require(ok, message):
@@ -26,8 +28,8 @@ def require(ok, message):
 def check_packages(packages):
     bad = sorted(p for p in packages if WIRELESS.fullmatch(p))
     require(not bad, f'Wireless packages: {bad}')
-    unused = {'kmod-phy-aquantia', 'kmod-phy-qca83xx', 'kmod-dsa-qca8k',
-              'kmod-dsa', 'miniupnpd-iptables'} & packages
+    unused = ({'kmod-phy-aquantia', 'kmod-phy-qca83xx', 'kmod-dsa-qca8k',
+               'kmod-dsa', 'miniupnpd-iptables'} | NSS_WIFI_CLIENTS) & packages
     require(not unused, f'Unwanted packages: {unused}')
     missing = {'v2ray-geoip', 'v2ray-geosite', 'geoview', 'htop', 'iperf3',
                'kmod-usb3', 'kmod-usb-dwc3-qcom', 'kmod-usb-storage', 'automount',
@@ -49,6 +51,8 @@ def check_config(config):
     require('CONFIG_USE_APK' in enabled, 'APK support required for iStore')
     require('CONFIG_TARGET_MULTI_PROFILE' not in enabled, 'Multiple profiles enabled')
     require(not any(k.startswith('CONFIG_NSS_DRV_WIFI') for k in enabled), 'NSS Wi-Fi enabled')
+    modules = set(re.findall(r'^CONFIG_PACKAGE_([^=\n ]+)=m$', config, re.M))
+    require(not (NSS_WIFI_CLIENTS & modules), 'NSS GRE, Mirror and EoGRE must be disabled')
     check_packages(set(re.findall(r'^CONFIG_PACKAGE_([^=\n ]+)=y$', config, re.M)))
 
 

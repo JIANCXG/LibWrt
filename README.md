@@ -10,6 +10,7 @@
 - 保留 LuCI、NSS 数据通路、ECM、PPPoE、VLAN 和硬件复位键。实际加速效果需要真机验证。
 - 设备树禁用 Wi-Fi 和 WCSS，删除 WLAN 卸载属性和 WPS 按键。构建排除 ath11k、无线固件、板级校准包、mac80211、cfg80211、wpad 和无线配置脚本。
 - 当前 NSS 源中的 Match 和 Netlink 会强制开启无线卸载，因此与 Wi-Fi Mesh 管理模块一并去掉。依赖相应 Netlink 接口的管理工具可能无法使用。
+- NSS 11.4 的 GRE 和 Mirror 模块依赖无线卸载符号，纯有线版禁用这两个模块以及依赖 GRE 的 EoGRE 模块。
 - 仓库保留上游其他机型的源文件，自动构建仅选择 RE-SS-01。
 
 ## 预装应用
@@ -28,7 +29,7 @@
 
 [有线 LuCI 处理脚本](arthur/wired_luci.py) 在软件源安装前移除无线页面、信道分析、无线统计和 iwinfo 依赖，保留网络接口、实时流量和系统负载。更新 LuCI 源时需重新检查此脚本。在线替换 LuCI 核心包可能恢复上游无线依赖。
 
-专用配置保留内核 QCA807X PHY、QCA SSDK 和 NSS 数据通路，通过亚瑟专用内核配置停用 WCSS 加载器及 QCA808X，排除 Aquantia、QCA83xx、QCA8K DSA 及 DSA 核心模块。未裁剪 USB 存储或其他有线 NSS 功能。
+专用配置保留内核 QCA807X PHY、QCA SSDK 和 NSS 数据通路，通过亚瑟专用内核配置停用 WCSS 加载器及 QCA808X，排除 Aquantia、QCA83xx、QCA8K DSA 及 DSA 核心模块。保留 USB 存储。
 
 ## 下载与核对
 
