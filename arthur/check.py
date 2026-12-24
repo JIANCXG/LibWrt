@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 MAX_IMAGE_BYTES = 100_000_000
-KERNEL_BYTES = 12 * 1024 * 1024
+KERNEL_BYTES = 6 * 1024 * 1024
 BOARD = 'jdcloud_re-ss-01'
 DEVICE = 'CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_' + BOARD
 WIRELESS = re.compile(

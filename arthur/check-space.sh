@@ -24,7 +24,7 @@ root=$(tar xOf "$1" "$dir/root" | wc -c)
 [ "$kernel" -gt 0 ] && [ "$root" -gt 0 ] || fail "Empty payload"
 kpart=$(sectors 0:HLOS)
 rpart=$(sectors rootfs)
-[ "$kernel" -le "$((12 * 1024 * 1024))" ] && [ "$kernel" -le "$((kpart * 512))" ] || fail "Kernel too large"
+[ "$kernel" -le "$((6 * 1024 * 1024))" ] && [ "$kernel" -le "$((kpart * 512))" ] || fail "Kernel too large"
 # Match emmc_upgrade_tar's 64 KiB alignment and eight-sector wipe.
 free=$((rpart * 512 - (root + 65535) / 65536 * 65536))
 [ "$free" -ge 4096 ] || fail "Insufficient rootfs capacity"

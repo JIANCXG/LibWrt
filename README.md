@@ -41,7 +41,7 @@
 | `config.buildinfo`、`full.config`、`feeds.buildinfo` | 精简配置、完整配置及软件源提交 |
 | `version.txt`、`sha256sums` | 源码提交和文件校验值 |
 
-**内核上限为 12 MiB（12,582,912 字节）。** Factory 镜像中的 rootfs 从 12 MiB 偏移处开始。仍按 6 MiB 偏移读取的引导环境不能直接使用此 Factory 镜像。修改镜像布局不会调整设备分区。Sysupgrade 分开写入内核和 rootfs，内核还必须装得进实际的 `0:HLOS` 分区。
+**内核上限为 6 MiB（6,291,456 字节）。** Factory 镜像中的 rootfs 从 6 MiB 偏移处开始。Sysupgrade 分开写入内核和 rootfs，升级前请核对设备的 `0:HLOS` 和 `rootfs` 实际容量。
 
 两种镜像按完整文件分别检查，每份不超过 **100,000,000 字节**。这不是分区容量。可在设备上使用同版本的[只读检查脚本](arthur/check-space.sh)，运行 `sh check-space.sh /tmp/实际文件名-sysupgrade.bin`，核对当前 eMMC 分区和镜像大小。另需为备份和可写层预留空间。
 
