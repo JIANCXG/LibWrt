@@ -6,6 +6,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+MAX_IMAGE_BYTES = 100_000_000
+KERNEL_BYTES = 6144 * 1024
 BOARD = 'jdcloud_re-ss-01'
 DEVICE = 'CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_' + BOARD
 WIRELESS = re.compile(
@@ -27,7 +29,9 @@ def check_packages(packages):
     unused = {'kmod-phy-aquantia', 'kmod-phy-qca83xx', 'kmod-dsa-qca8k',
               'kmod-dsa', 'miniupnpd-iptables'} & packages
     require(not unused, f'Unwanted packages: {unused}')
-    missing = {'luci-app-passwall', 'xray-core', 'luci-app-adguardhome', 'adguardhome',
+    missing = {'v2ray-geoip', 'v2ray-geosite', 'geoview', 'htop', 'iperf3',
+               'kmod-usb3', 'kmod-usb-dwc3-qcom', 'kmod-usb-storage', 'automount',
+               'kmod-qca-nss-drv-bridge-mgr', 'luci-app-passwall', 'xray-core', 'luci-app-adguardhome', 'adguardhome',
                'luci-app-upnp', 'miniupnpd-nftables', 'luci-app-store', 'taskd',
                'luci-lib-taskd', 'luci-lib-xterm', 'luci-app-autoreboot',
                'luci-mod-network', 'luci-mod-status', 'rpcd-mod-luci', 'kmod-qca-ssdk',
@@ -41,25 +45,44 @@ def check_config(config):
     enabled = set(re.findall(r'^(CONFIG_[^=\n ]+)=y$', config, re.M))
     devices = {k for k in enabled if k.startswith('CONFIG_TARGET_') and '_DEVICE_' in k}
     require(devices == {DEVICE}, f'Unexpected device selection: {devices}')
+    require('CONFIG_CCACHE' in enabled, 'ccache disabled after defconfig')
     require('CONFIG_USE_APK' in enabled, 'APK support required for iStore')
     require('CONFIG_TARGET_MULTI_PROFILE' not in enabled, 'Multiple profiles enabled')
     require(not any(k.startswith('CONFIG_NSS_DRV_WIFI') for k in enabled), 'NSS Wi-Fi enabled')
     check_packages(set(re.findall(r'^CONFIG_PACKAGE_([^=\n ]+)=y$', config, re.M)))
 
 
+def check_kernel(text):
+    active = set(re.findall(r'^CONFIG_(\w+)=[ym]$', text, re.M))
+    forbidden = {'QCA808X_PHY', 'QCOM_Q6V5_WCSS', 'QCOM_Q6V5_WCSS_SEC',
+                 'ATH11K', 'ATH11K_AHB', 'ATH11K_PCI'} & active
+    require(not forbidden, f'Unexpected kernel drivers: {forbidden}')
+    require('CONFIG_QCA807X_PHY=y' in text.splitlines(), 'Missing QCA8075 driver')
+
+
+def check_size(image):
+    size = image.stat().st_size
+    print(f'{image.name}: {size:,} bytes, limit {MAX_IMAGE_BYTES:,}')
+    require(0 < size <= MAX_IMAGE_BYTES, f'Invalid firmware size: {image.name}')
+
+
 def verify(folder):
-    manifest, = folder.glob('*.manifest')
-    check_packages({line.split()[0] for line in manifest.read_text().splitlines() if line})
     factory, = folder.glob('*-jdcloud_re-ss-01-squashfs-factory.bin')
     upgrade, = folder.glob('*-jdcloud_re-ss-01-squashfs-sysupgrade.bin')
     for image in (factory, upgrade):
-        require(b'"jdcloud,re-ss-01"' in image.read_bytes()[-4096:], f'Bad metadata: {image}')
+        check_size(image)
+        with image.open('rb') as stream:
+            stream.seek(max(0, image.stat().st_size - 4096))
+            tail = stream.read()
+        require(b'"jdcloud,re-ss-01"' in tail, f'Bad metadata: {image}')
+    manifest, = folder.glob('*.manifest')
+    check_packages({line.split()[0] for line in manifest.read_text().splitlines() if line.strip()})
     with tarfile.open(upgrade) as archive:
         kernel, root = [archive.extractfile(f'sysupgrade-{BOARD}/{name}').read()
                         for name in ('kernel', 'root')]
     raw = factory.read_bytes()
     size = int.from_bytes(root[40:48], 'little')
-    offset = 6144 * 1024
+    offset = KERNEL_BYTES
     require(raw.startswith(kernel) and 0 < len(kernel) <= offset, 'Kernel mismatch')
     require(root.startswith(b'hsqs') and 96 <= size <= len(root)
             and raw[offset:offset+size] == root[:size], 'SquashFS mismatch')
@@ -86,4 +109,8 @@ def verify(folder):
 if __name__ == '__main__':
     check_config(Path('.config').read_text())
     if len(sys.argv) > 1:
+        kernel_configs = list(Path('build_dir').glob(
+            'target-*/linux-qualcommax_ipq60xx/linux-6.12.*/.config'))
+        require(len(kernel_configs) == 1, f'Expected one built kernel config: {kernel_configs}')
+        check_kernel(kernel_configs[0].read_text())
         verify(Path(sys.argv[1]))

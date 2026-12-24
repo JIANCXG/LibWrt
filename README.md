@@ -16,17 +16,19 @@
 
 | 应用 | 配置 |
 | --- | --- |
-| PassWall | 使用 Xray 核心，未预设节点或订阅，不附带 Sing-Box、SmartDNS 和额外代理服务端 |
+| PassWall | 使用 Xray 核心，预装 GeoIP、GeoSite 和 GeoView，未预设节点或订阅，不附带 Sing-Box、SmartDNS 和额外代理服务端 |
 | AdGuard Home | 包含核心及管理页面。启用前请规划 DNS 监听端口，避免与 dnsmasq 或 PassWall 冲突 |
 | UPnP | 使用 miniupnpd 的 nftables 后端，按需开启 |
 | iStore | 固定 LinkEase 软件源版本，使用 APK 兼容组件。商店内容依赖在线服务 |
 | 定时重启 | 使用 luci-app-autoreboot，按需设置执行时间 |
 
+另附命令行工具 `htop` 和 `iperf3`，不自动启动测速服务。
+
 纯净安装时 PassWall、AdGuard Home、UPnP 和定时重启沿用上游关闭状态。保留旧配置升级时请核对已有设置。
 
 [有线 LuCI 处理脚本](arthur/wired_luci.py) 在软件源安装前移除无线页面、信道分析、无线统计和 iwinfo 依赖，保留网络接口、实时流量和系统负载。更新 LuCI 源时需重新检查此脚本。在线替换 LuCI 核心包可能恢复上游无线依赖。
 
-专用配置保留内核 QCA807X PHY、QCA SSDK 和 NSS 数据通路，排除 Aquantia、QCA83xx、QCA8K DSA 及 DSA 核心模块。未裁剪 USB 存储或其他有线 NSS 功能。
+专用配置保留内核 QCA807X PHY、QCA SSDK 和 NSS 数据通路，通过亚瑟专用内核配置停用 WCSS 加载器及 QCA808X，排除 Aquantia、QCA83xx、QCA8K DSA 及 DSA 核心模块。未裁剪 USB 存储或其他有线 NSS 功能。
 
 ## 下载与核对
 
@@ -37,6 +39,8 @@
 | `*.manifest` | 固件内的软件包与版本 |
 | `config.buildinfo`、`full.config`、`feeds.buildinfo` | 精简配置、完整配置及软件源提交 |
 | `version.txt`、`sha256sums` | 源码提交和文件校验值 |
+
+两种镜像按完整文件分别检查，每份不超过 **100,000,000 字节**。这不是分区容量。可在设备上使用同版本的[只读检查脚本](arthur/check-space.sh)，运行 `sh check-space.sh /tmp/实际文件名-sysupgrade.bin`，核对当前 eMMC 分区和镜像大小。另需为备份和可写层预留空间。
 
 刷写前备份配置，核对机身型号、引导程序和 eMMC 分区。升级脚本使用 `0:HLOS` 和 `rootfs`。不要强制跳过兼容性检查，也不要凭文件名判断原厂后台是否支持直接刷入。旧无线配置可能随保留设置迁移，但无法启用已移除的无线驱动。
 
@@ -63,6 +67,7 @@ cp arthur/feeds.lock feeds.conf
 ./scripts/feeds update -a
 python3 arthur/wired_luci.py
 ./scripts/feeds update -i luci && ./scripts/feeds install -a
+install -Dm644 arthur/kernel.config env/kernel-config
 cp arthur/wired.config .config
 make defconfig && python3 arthur/check.py
 make download -j8 && make -j"$(nproc)"

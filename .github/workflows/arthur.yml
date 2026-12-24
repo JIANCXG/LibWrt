@@ -48,6 +48,7 @@ jobs:
           python3 arthur/wired_luci.py
           ./scripts/feeds update -i luci
           ./scripts/feeds install -a
+          install -Dm644 arthur/kernel.config env/kernel-config
           cp arthur/wired.config .config
           make defconfig
           python3 arthur/check.py
@@ -57,9 +58,9 @@ jobs:
           path: |
             .ccache
             dl
-          key: arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/*', 'include/kernel-*.mk') }}-${{ github.sha }}
+          key: arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/*', 'include/kernel-*.mk', 'target/linux/generic/kernel-6.12', 'target/linux/qualcommax/config-6.12', 'target/linux/qualcommax/ipq60xx/config-default') }}-${{ github.sha }}
           restore-keys: |
-            arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/*', 'include/kernel-*.mk') }}-
+            arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/*', 'include/kernel-*.mk', 'target/linux/generic/kernel-6.12', 'target/linux/qualcommax/config-6.12', 'target/linux/qualcommax/ipq60xx/config-default') }}-
 
       - name: Download and compile
         env:
@@ -67,6 +68,7 @@ jobs:
         run: |
           make download -j8 || make download -j1 V=s
           make -j"$(nproc)" || make -j1 V=s
+          CCACHE_DIR="$PWD/.ccache" staging_dir/host/bin/ccache -s
 
       - name: Inspect images, device tree and package manifest
         run: |
@@ -74,6 +76,7 @@ jobs:
           out=bin/targets/qualcommax/ipq60xx
           cp "$out"/*-jdcloud_re-ss-01-squashfs-{factory,sysupgrade}.bin "$out"/*.manifest release/
           python3 arthur/check.py release
+          stat -c '%n %s bytes' release/*.bin >> "$GITHUB_STEP_SUMMARY"
           ./scripts/diffconfig.sh > release/config.buildinfo
           cp arthur/feeds.lock release/feeds.buildinfo
           cp .config release/full.config

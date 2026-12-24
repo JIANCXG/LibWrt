@@ -22,7 +22,10 @@ def edit(name, transform):
     """Reapply safely on a reused checkout, without overwriting local edits."""
     path = feed / name
     original = git('show', f'HEAD:{name}')
-    result = transform(original.decode())
+    try:
+        result = transform(original.decode())
+    except (ValueError, KeyError, SystemExit) as error:
+        raise SystemExit(f'LuCI {pin[:12]} incompatible at {name}: {error}') from error
     new = result.encode() if result is not None else None
     current = path.read_bytes() if path.exists() else None
     if current not in (original, new):
@@ -145,6 +148,25 @@ for name in [
     status + www + 'svg/wireless.svg',
 ]:
     edit(name, lambda _: None)
+
+# Check all edits before touching the checkout. A feed refresh must not remove
+# wired interface management or the three non-radio realtime graphs.
+for page in ['bandwidth', 'connections', 'load']:
+    if not (feed / status / www / 'view/status' / (page + '.js')).is_file():
+        raise SystemExit(f'Missing wired LuCI view: {page}')
+for name, required in [
+    (rpc + 'src/luci.c', ['getNetworkDevices', 'getHostHints']),
+    (status + 'src/luci-bwc.c', ['run_dump_ifname', 'run_dump_conns', 'run_dump_load']),
+    (base + www + 'network.js', ['callNetworkInterfaceDump', 'callLuciNetworkDevices']),
+    (net + 'Makefile', ['+luci-base']),
+    (status + 'Makefile', ['+luci-base']),
+    (rpc + 'Makefile', ['rpcd-mod-luci']),
+]:
+    path = feed / name
+    text = (changes[path] if path in changes else path.read_bytes()).decode()
+    if (any(token not in text for token in required) or 'getWirelessDevices' in text
+            or ('iwinfo' in text and not name.endswith('.js'))):
+        raise SystemExit(f'Unexpected wired LuCI result: {name}')
 
 for path, content in changes.items():
     if content is None:
