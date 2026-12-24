@@ -12,6 +12,22 @@
 - 当前 NSS 源中的 Match 和 Netlink 会强制开启无线卸载，因此与 Wi-Fi Mesh 管理模块一并去掉。依赖相应 Netlink 接口的管理工具可能无法使用。
 - 仓库保留上游其他机型的源文件，自动构建仅选择 RE-SS-01。
 
+## 预装应用
+
+| 应用 | 配置 |
+| --- | --- |
+| PassWall | 使用 Xray 核心，未预设节点或订阅，不附带 Sing-Box、SmartDNS 和额外代理服务端 |
+| AdGuard Home | 包含核心及管理页面。启用前请规划 DNS 监听端口，避免与 dnsmasq 或 PassWall 冲突 |
+| UPnP | 使用 miniupnpd 的 nftables 后端，按需开启 |
+| iStore | 固定 LinkEase 软件源版本，使用 APK 兼容组件。商店内容依赖在线服务 |
+| 定时重启 | 使用 luci-app-autoreboot，按需设置执行时间 |
+
+纯净安装时 PassWall、AdGuard Home、UPnP 和定时重启沿用上游关闭状态。保留旧配置升级时请核对已有设置。
+
+[有线 LuCI 处理脚本](arthur/wired_luci.py) 在软件源安装前移除无线页面、信道分析、无线统计和 iwinfo 依赖，保留网络接口、实时流量和系统负载。更新 LuCI 源时需重新检查此脚本。在线替换 LuCI 核心包可能恢复上游无线依赖。
+
+专用配置保留内核 QCA807X PHY、QCA SSDK 和 NSS 数据通路，排除 Aquantia、QCA83xx、QCA8K DSA 及 DSA 核心模块。未裁剪 USB 存储或其他有线 NSS 功能。
+
 ## 下载与核对
 
 | 文件 | 用途 |
@@ -28,7 +44,7 @@
 
 ## 构建与维护
 
-[主工作流](.github/workflows/arthur.yml) 支持手动运行、分支代码推送和每月定时重建（北京时间每月 2 日 03:17）。仅修改 Markdown 或维护工作流时跳过编译。下载目录与编译缓存可跨构建复用。
+[主工作流](.github/workflows/arthur.yml) 在 GitHub Actions 启用后支持手动运行、分支代码推送和每月定时重建（北京时间每月 2 日 03:17）。仅修改 Markdown 或维护工作流时跳过编译。下载目录与编译缓存可跨构建复用。
 
 构建前检查展开后的配置。发布前用[检查脚本](arthur/check.py)核对两份镜像的设备标识、内核、根文件系统、软件包和设备树。自动检查不包括真机启动、端口连通性或吞吐量测试。
 
@@ -44,7 +60,9 @@
 git clone -b 25.12-nss --single-branch https://github.com/JIANCXG/LibWrt.git
 cd LibWrt
 cp arthur/feeds.lock feeds.conf
-./scripts/feeds update -a && ./scripts/feeds install -a
+./scripts/feeds update -a
+python3 arthur/wired_luci.py
+./scripts/feeds update -i luci && ./scripts/feeds install -a
 cp arthur/wired.config .config
 make defconfig && python3 arthur/check.py
 make download -j8 && make -j"$(nproc)"

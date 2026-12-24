@@ -11,6 +11,7 @@ DEVICE = 'CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_' + BOARD
 WIRELESS = re.compile(
     r'^(kmod-(ath.*|mac80211.*|cfg80211.*|mt76.*|rt2x00.*|qca-nss-drv-wifi.*)'
     r'|ath\d+k-.*|ipq-wifi-.*|wpad.*|hostapd.*|wpa-supplicant.*|wifi-scripts.*'
+    r'|libiwinfo.*|rpcd-mod-iwinfo|ucode-mod-nl80211'
     r'|wireless-regdb.*|iw|iw-full|iwinfo|wpa-cli|wavemon|usteer|dawn)$'
 )
 
@@ -23,7 +24,14 @@ def require(ok, message):
 def check_packages(packages):
     bad = sorted(p for p in packages if WIRELESS.fullmatch(p))
     require(not bad, f'Wireless packages: {bad}')
-    missing = {'kmod-qca-nss-drv', 'kmod-qca-nss-ecm', 'nss-firmware-ipq60xx',
+    unused = {'kmod-phy-aquantia', 'kmod-phy-qca83xx', 'kmod-dsa-qca8k',
+              'kmod-dsa', 'miniupnpd-iptables'} & packages
+    require(not unused, f'Unwanted packages: {unused}')
+    missing = {'luci-app-passwall', 'xray-core', 'luci-app-adguardhome', 'adguardhome',
+               'luci-app-upnp', 'miniupnpd-nftables', 'luci-app-store', 'taskd',
+               'luci-lib-taskd', 'luci-lib-xterm', 'luci-app-autoreboot',
+               'luci-mod-network', 'luci-mod-status', 'rpcd-mod-luci', 'kmod-qca-ssdk',
+               'kmod-qca-nss-drv', 'kmod-qca-nss-ecm', 'nss-firmware-ipq60xx',
                'kmod-qca-nss-drv-pppoe', 'kmod-qca-nss-drv-vlan-mgr',
                'luci-base', 'kmod-qca-nss-dp'} - packages
     require(not missing, f'Missing wired packages: {missing}')
@@ -33,6 +41,7 @@ def check_config(config):
     enabled = set(re.findall(r'^(CONFIG_[^=\n ]+)=y$', config, re.M))
     devices = {k for k in enabled if k.startswith('CONFIG_TARGET_') and '_DEVICE_' in k}
     require(devices == {DEVICE}, f'Unexpected device selection: {devices}')
+    require('CONFIG_USE_APK' in enabled, 'APK support required for iStore')
     require('CONFIG_TARGET_MULTI_PROFILE' not in enabled, 'Multiple profiles enabled')
     require(not any(k.startswith('CONFIG_NSS_DRV_WIFI') for k in enabled), 'NSS Wi-Fi enabled')
     check_packages(set(re.findall(r'^CONFIG_PACKAGE_([^=\n ]+)=y$', config, re.M)))
@@ -70,6 +79,7 @@ def verify(folder):
         fs.write_bytes(root)
         paths = subprocess.check_output(['unsquashfs', '-ls', fs], text=True)
         bad = re.findall(r'^.*(?:/(?:ath11k|ath10k|iw|wifi|wpad|hostapd|wpa_supplicant|11-ath11k-caldata|11_fix_wifi_mac)(?:/|$)|/(?:ath11k\w*|mac80211|cfg80211)\.ko).*$', paths, re.M)
+        bad += re.findall(r'^.*(?:/libiwinfo[^/]*|/rpcd/iwinfo\.so|/view/(?:network/wireless|status/(?:wireless|channel_analysis|include/60_wifi))\.js)(?:\.gz)?$', paths, re.M)
         require(not bad, f'Wireless files: {bad[:10]}')
 
 

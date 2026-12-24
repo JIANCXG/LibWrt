@@ -42,10 +42,12 @@ jobs:
         run: |
           cp arthur/feeds.lock feeds.conf
           ./scripts/feeds update -a
-          ./scripts/feeds install -a
           while read -r kind name source; do
             [[ $(git -C "feeds/$name" rev-parse HEAD) == "${source##*^}" ]]
           done < arthur/feeds.lock
+          python3 arthur/wired_luci.py
+          ./scripts/feeds update -i luci
+          ./scripts/feeds install -a
           cp arthur/wired.config .config
           make defconfig
           python3 arthur/check.py
@@ -55,9 +57,9 @@ jobs:
           path: |
             .ccache
             dl
-          key: arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/feeds.lock', 'arthur/wired.config', 'include/kernel-*.mk') }}-${{ github.sha }}
+          key: arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/*', 'include/kernel-*.mk') }}-${{ github.sha }}
           restore-keys: |
-            arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/feeds.lock', 'arthur/wired.config', 'include/kernel-*.mk') }}-
+            arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/*', 'include/kernel-*.mk') }}-
 
       - name: Download and compile
         env:
