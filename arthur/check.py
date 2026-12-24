@@ -29,17 +29,18 @@ def check_packages(packages):
     bad = sorted(p for p in packages if WIRELESS.fullmatch(p))
     require(not bad, f'Wireless packages: {bad}')
     unused = ({'kmod-phy-aquantia', 'kmod-phy-qca83xx', 'kmod-dsa-qca8k',
-               'kmod-dsa', 'miniupnpd-iptables'} | NSS_WIFI_CLIENTS) & packages
+               'kmod-dsa', 'miniupnpd-iptables', 'luci-app-adguardhome', 'adguardhome',
+               'htop', 'iperf3', 'libiperf3'} | NSS_WIFI_CLIENTS) & packages
     require(not unused, f'Unwanted packages: {unused}')
-    missing = {'v2ray-geoip', 'v2ray-geosite', 'geoview', 'htop', 'iperf3',
+    missing = {'v2ray-geoip', 'v2ray-geosite', 'geoview',
                'kmod-usb3', 'kmod-usb-dwc3-qcom', 'kmod-usb-storage', 'automount',
-               'kmod-qca-nss-drv-bridge-mgr', 'luci-app-passwall', 'xray-core', 'luci-app-adguardhome', 'adguardhome',
+               'kmod-qca-nss-drv-bridge-mgr', 'luci-app-passwall', 'xray-core',
                'luci-app-upnp', 'miniupnpd-nftables', 'luci-app-store', 'taskd',
                'luci-lib-taskd', 'luci-lib-xterm', 'luci-app-autoreboot',
                'luci-mod-network', 'luci-mod-status', 'rpcd-mod-luci', 'kmod-qca-ssdk',
                'kmod-qca-nss-drv', 'kmod-qca-nss-ecm', 'nss-firmware-ipq60xx',
                'kmod-qca-nss-drv-pppoe', 'kmod-qca-nss-drv-vlan-mgr',
-               'luci-base', 'kmod-qca-nss-dp'} - packages
+               'luci-base', 'luci-theme-argon', 'kmod-qca-nss-dp'} - packages
     require(not missing, f'Missing wired packages: {missing}')
 
 
