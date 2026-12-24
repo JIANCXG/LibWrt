@@ -1,0 +1,56 @@
+name: Arthur maintenance
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '29 18 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arthur-maintenance
+  cancel-in-progress: false
+
+jobs:
+  upstream:
+    if: github.ref == 'refs/heads/25.12-nss'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Fast-forward the upstream mirror for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          branch=upstream/25.12-nss
+          sha=$(gh api repos/LiBwrt/LibWrt/commits/25.12-nss --jq .sha)
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          if gh api "repos/$GH_REPO/git/ref/heads/$branch" --silent; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/heads/$branch" -f sha="$sha" -F force=false
+          else
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$sha"
+          fi
+          echo "[查看上游差异](https://github.com/$GH_REPO/compare/25.12-nss...$branch)" >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    if: github.ref == 'refs/heads/25.12-nss' && vars.ARTHUR_PRUNE == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Keep five most recent stable wired releases and preserve tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > releases.json
+          jq -r 'add | map(select(.draft == false and .prerelease == false
+            and .author.login == "github-actions[bot]"
+            and (.tag_name | test("^arthur-wired-[0-9]+-[0-9]+$"))))
+            | sort_by(.published_at) | reverse | .[5:][] | .tag_name' releases.json > old-tags
+          while read -r tag; do
+            gh release delete "$tag" --yes
+          done < old-tags
