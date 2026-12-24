@@ -68,7 +68,8 @@ cd LibWrt
 cp arthur/feeds.lock feeds.conf
 ./scripts/feeds update -a
 python3 arthur/wired_luci.py
-./scripts/feeds update -i luci && ./scripts/feeds install -a
+./scripts/feeds update -i luci
+./scripts/feeds install -p istore luci-app-store && ./scripts/feeds install -a
 install -Dm644 arthur/kernel.config env/kernel-config
 cp arthur/wired.config .config
 make defconfig && python3 arthur/check.py
