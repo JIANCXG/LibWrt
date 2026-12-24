@@ -112,5 +112,5 @@ jobs:
           gh release create "arthur-wired-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --target "$GITHUB_SHA" \
             --title "LibWrt | 京东云亚瑟 RE-SS-01 纯有线版 | #$GITHUB_RUN_NUMBER" \
-            --notes "仅适用于 RE-SS-01。已禁用 Wi-Fi 和 WPS，请通过网线管理。请核对引导程序、分区布局、镜像类型和 SHA256。源码 $GITHUB_SHA。自动检查不含真机测试。" \
+            --notes "仅适用于 RE-SS-01。内核上限 12 MiB，Factory 的 rootfs 偏移为 12 MiB，不适用于固定 6 MiB 偏移的引导环境。Sysupgrade 前核对实际 0:HLOS 容量。已禁用 Wi-Fi 和 WPS，请通过网线管理。请核对引导程序、分区布局、镜像类型和 SHA256。源码 $GITHUB_SHA。自动检查不含真机测试。" \
             *.bin *.manifest *.buildinfo full.config version.txt sha256sums
