@@ -51,6 +51,7 @@ jobs:
           ./scripts/feeds install -a
           test -f package/feeds/istore/luci-app-store/Makefile
           install -Dm644 arthur/kernel.config env/kernel-config
+          install -Dm644 arthur/files/etc/sysctl.d/99-openclash-neo.conf files/etc/sysctl.d/99-openclash-neo.conf
           cp arthur/wired.config .config
           make defconfig
           if ! grep -qx 'CONFIG_PACKAGE_luci-app-store=y' .config; then

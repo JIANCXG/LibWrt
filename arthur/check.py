@@ -115,6 +115,12 @@ def verify(folder):
                 'qcom,wlan-dataplane-offload-enabled' not in tree, 'WLAN offload enabled')
         fs = Path(tmp) / 'root.squashfs'
         fs.write_bytes(root)
+        sysctl = subprocess.run(
+            ['unsquashfs', '-cat', fs, 'etc/sysctl.d/99-openclash-neo.conf'],
+            capture_output=True, text=True,
+        )
+        require(sysctl.returncode == 0 and 'vm.overcommit_memory = 1' in sysctl.stdout.splitlines(),
+                'Missing OpenClash Neo memory setting in the firmware')
         paths = subprocess.check_output(['unsquashfs', '-ls', fs], text=True)
         bad = re.findall(r'^.*(?:/(?:ath11k|ath10k|iw|wifi|wpad|hostapd|wpa_supplicant|11-ath11k-caldata|11_fix_wifi_mac)(?:/|$)|/(?:ath11k\w*|mac80211|cfg80211)\.ko).*$', paths, re.M)
         bad += re.findall(r'^.*(?:/libiwinfo[^/]*|/rpcd/iwinfo\.so|/view/(?:network/wireless|status/(?:wireless|channel_analysis|include/60_wifi))\.js)(?:\.gz)?$', paths, re.M)
