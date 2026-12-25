@@ -15,6 +15,12 @@
 
 ## 预装应用
 
+固件预装 OpenClash Neo 0.48.2.6 所需的 27 项依赖。编译时会核对展开后的配置和发布清单。安装时请将 ARM64 版 APK 上传到路由器的 `/tmp`。该版本的 APK 未签名。请先与下载页的 SHA-256 清单核对，确认来源可信后执行以下命令。
+
+```sh
+apk add --allow-untrusted /tmp/openclash-neo-0.48.2.6-arm64.apk
+```
+
 | 应用 | 配置 |
 | --- | --- |
 | PassWall | 使用 Xray 核心，预装 GeoIP、GeoSite 和 GeoView，未预设节点或订阅，不附带 Sing-Box、SmartDNS 和额外代理服务端 |

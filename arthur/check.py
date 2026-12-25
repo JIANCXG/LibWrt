@@ -18,6 +18,14 @@ WIRELESS = re.compile(
 )
 NSS_WIFI_CLIENTS = {'kmod-qca-nss-drv-gre', 'kmod-qca-nss-drv-mirror',
                     'kmod-qca-nss-drv-eogremgr'}
+OPENCLASH_NEO_DEPS = {
+    'bash', 'ca-bundle', 'curl', 'dnsmasq-full', 'flock', 'ip-full',
+    'kmod-inet-diag', 'kmod-nft-tproxy', 'kmod-tun', 'libc', 'luci-compat',
+    'ruby', 'ruby-base64', 'ruby-digest', 'ruby-fileutils', 'ruby-gems',
+    'ruby-json', 'ruby-open3', 'ruby-openssl', 'ruby-securerandom',
+    'ruby-socket', 'ruby-tempfile', 'ruby-timeout', 'ruby-uri', 'ruby-yaml',
+    'ruby-zlib', 'unzip',
+}
 
 
 def require(ok, message):
@@ -26,6 +34,8 @@ def require(ok, message):
 
 
 def check_packages(packages):
+    missing = sorted(OPENCLASH_NEO_DEPS - packages)
+    require(not missing, f'Missing OpenClash Neo 0.48.2.6 dependencies: {missing}')
     bad = sorted(p for p in packages if WIRELESS.fullmatch(p))
     require(not bad, f'Wireless packages: {bad}')
     unused = ({'kmod-phy-aquantia', 'kmod-phy-qca83xx', 'kmod-dsa-qca8k',
