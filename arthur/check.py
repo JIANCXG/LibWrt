@@ -46,6 +46,7 @@ def check_packages(packages):
                'kmod-usb3', 'kmod-usb-dwc3-qcom', 'kmod-usb-storage', 'automount',
                'kmod-qca-nss-drv-bridge-mgr', 'luci-app-passwall', 'xray-core',
                'luci-app-upnp', 'miniupnpd-nftables', 'luci-app-store', 'taskd',
+               'luci-app-samba4', 'samba4-server',
                'luci-lib-taskd', 'luci-lib-xterm', 'luci-app-autoreboot',
                'luci-mod-network', 'luci-mod-status', 'rpcd-mod-luci', 'kmod-qca-ssdk',
                'kmod-qca-nss-drv', 'kmod-qca-nss-ecm', 'nss-firmware-ipq60xx',
