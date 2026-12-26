@@ -61,9 +61,9 @@ apk add --allow-untrusted /tmp/openclash-neo-0.48.2.6-arm64.apk
 
 构建前检查展开后的配置。发布前用[检查脚本](arthur/check.py)核对两份镜像的设备标识、内核、根文件系统、软件包和设备树。自动检查不包括真机启动、端口连通性或吞吐量测试。
 
-[维护工作流](.github/workflows/maintenance.yml) 每周一北京时间 02:29 同步上游到独立的 `upstream/25.12-nss` 分支，供审查后合并。不会自动改写主分支。[软件源锁文件](arthur/feeds.lock) 单独管理，更新源码时应同步检查锁定版本。定时重建使用锁定版本，不会自动引入上游修复。
+[软件源锁文件](arthur/feeds.lock) 单独管理，更新源码时应同步检查锁定版本。定时重建使用锁定版本，不会自动引入上游修复。
 
-旧版清理默认关闭。在仓库 Actions 变量中设置 `ARTHUR_PRUNE=true` 后，维护流程保留最新 5 个由 GitHub Actions 发布的正式纯有线版，删除更早的对应 Release 和附件，保留 Git 标签及其他版本。
+旧版清理默认关闭。在仓库 Actions 变量中设置 `ARTHUR_PRUNE=true` 后，[维护工作流](.github/workflows/maintenance.yml) 每周一北京时间 02:29 清理旧版，保留最新 5 个由 GitHub Actions 发布的正式纯有线版，删除更早的对应 Release 和附件，保留 Git 标签及其他版本。
 
 ## 本地复现
 

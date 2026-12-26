@@ -12,28 +12,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  upstream:
-    if: github.ref == 'refs/heads/25.12-nss'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - name: Fast-forward the upstream mirror for review
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          branch=upstream/25.12-nss
-          sha=$(gh api repos/LiBwrt/LibWrt/commits/25.12-nss --jq .sha)
-          [[ $sha =~ ^[0-9a-f]{40}$ ]]
-          if gh api "repos/$GH_REPO/git/ref/heads/$branch" --silent; then
-            gh api --method PATCH "repos/$GH_REPO/git/refs/heads/$branch" -f sha="$sha" -F force=false
-          else
-            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$sha"
-          fi
-          echo "[查看上游差异](https://github.com/$GH_REPO/compare/25.12-nss...$branch)" >> "$GITHUB_STEP_SUMMARY"
-
   cleanup:
     if: github.ref == 'refs/heads/25.12-nss' && vars.ARTHUR_PRUNE == 'true'
     runs-on: ubuntu-24.04
