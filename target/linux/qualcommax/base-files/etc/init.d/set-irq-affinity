@@ -3,6 +3,19 @@
 START=99
 
 start() {
+	local eth i
+	# ECM and netifd already manage Linux RPS/RFS on Arthur at boot and
+	# on interface reload. Keep transmit steering separate from NSS RX.
+	if [ "$(board_name)" = jdcloud,re-ss-01 ]; then
+		for eth in wan lan1 lan2 lan3; do
+			for i in "/sys/class/net/$eth"/queues/tx-*/xps_cpus; do
+				[ -w "$i" ] || continue
+				echo f > "$i"
+			done
+		done
+		return 0
+	fi
+
 	for eth in $(jsonfilter -i "/etc/board.json" -e "@.network[*].device"); do
 		[ -d "/sys/class/net/$eth" ] || continue
 		for i in "/sys/class/net/$eth"/queues/rx-*/rps_cpus; do echo "f" > "$i"; done

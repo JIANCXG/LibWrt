@@ -11,6 +11,9 @@ MAX_IMAGE_BYTES = 100_000_000
 KERNEL_BYTES = 6 * 1024 * 1024
 BOARD = 'jdcloud_re-ss-01'
 DEVICE = 'CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_' + BOARD
+OVERLAY = ('etc/sysctl.d/99-openclash-neo.conf', 'etc/uci-defaults/95-arthur-zram',
+           'usr/sbin/arthur-status')
+ZRAM_OPTIONS = {'SWAP', 'ZRAM_BACKEND_LZO', 'ZRAM_BACKEND_LZ4', 'ZRAM_BACKEND_ZSTD'}
 WIRELESS = re.compile(
     r'^(kmod-(ath.*|mac80211.*|cfg80211.*|mt76.*|rt2x00.*|qca-nss-drv-wifi.*)'
     r'|ath\d+k-.*|ipq-wifi-.*|wpad.*|hostapd.*|wpa-supplicant.*|wifi-scripts.*'
@@ -47,7 +50,8 @@ def check_packages(packages):
                'kmod-usb3', 'kmod-usb-dwc3-qcom', 'kmod-usb-storage', 'automount',
                'kmod-qca-nss-drv-bridge-mgr', 'luci-app-passwall', 'xray-core',
                'luci-app-upnp', 'miniupnpd-nftables', 'luci-app-store', 'taskd',
-               'luci-app-samba4', 'samba4-server',
+               'luci-app-samba4', 'samba4-server', 'wsdd2', 'avahi-dbus-daemon',
+               'kmod-zram', 'zram-swap',
                'luci-lib-taskd', 'luci-lib-xterm', 'luci-app-autoreboot',
                'luci-mod-network', 'luci-mod-status', 'rpcd-mod-luci', 'kmod-qca-ssdk',
                'kmod-qca-nss-drv', 'kmod-qca-nss-ecm', 'nss-firmware-ipq60xx',
@@ -62,6 +66,8 @@ def check_config(config):
     require(devices == {DEVICE}, f'Unexpected device selection: {devices}')
     require('CONFIG_CCACHE' in enabled, 'ccache disabled after defconfig')
     require('CONFIG_USE_APK' in enabled, 'APK support required for iStore')
+    missing = {'CONFIG_KERNEL_' + name for name in ZRAM_OPTIONS} - enabled
+    require(not missing, f'Missing swap or compression options: {sorted(missing)}')
     require('CONFIG_TARGET_MULTI_PROFILE' not in enabled, 'Multiple profiles enabled')
     require(not any(k.startswith('CONFIG_NSS_DRV_WIFI') for k in enabled), 'NSS Wi-Fi enabled')
     modules = set(re.findall(r'^CONFIG_PACKAGE_([^=\n ]+)=m$', config, re.M))
@@ -75,6 +81,40 @@ def check_kernel(text):
                  'ATH11K', 'ATH11K_AHB', 'ATH11K_PCI'} & active
     require(not forbidden, f'Unexpected kernel drivers: {forbidden}')
     require('CONFIG_QCA807X_PHY=y' in text.splitlines(), 'Missing QCA8075 driver')
+    missing = (ZRAM_OPTIONS | {'ZRAM', 'ZSMALLOC'}) - active
+    require(not missing, f'Missing kernel swap support: {sorted(missing)}')
+    require('ZRAM_WRITEBACK' not in active, 'ZRAM must not write back to storage')
+
+
+def check_staging():
+    paths = [(Path('arthur/kernel.config'), Path('env/kernel-config'))]
+    paths += [(Path('arthur/files') / p, Path('files') / p) for p in OVERLAY]
+    for source, dest in paths:
+        require(dest.is_file() and dest.read_bytes() == source.read_bytes(),
+                f'Missing or stale {dest}. Run bash arthur/prepare.sh first.')
+    require(os.access('files/usr/sbin/arthur-status', os.X_OK), 'arthur-status is not executable')
+
+
+def check_runtime(fs, paths):
+    def contents(path):
+        return subprocess.check_output(['unsquashfs', '-cat', fs, path])
+
+    installed = {path: contents(path) for path in OVERLAY}
+    for path, data in installed.items():
+        require(data == (Path('arthur/files') / path).read_bytes(),
+                f'Missing or stale {path} in the firmware')
+    require(b'vm.overcommit_memory = 1' in installed['etc/sysctl.d/99-openclash-neo.conf'].splitlines(),
+            'Missing OpenClash Neo memory setting in the firmware')
+    affinity = 'etc/init.d/set-irq-affinity'
+    require(contents(affinity) == (Path('target/linux/qualcommax/base-files') / affinity).read_bytes(),
+            'Unexpected packet steering script')
+    for service in ('zram', 'samba4', 'wsdd2', 'qca-nss-ecm', 'qca-nss-drv',
+                    'set-irq-affinity', 'smp_affinity'):
+        require(re.search(r'/etc/rc\.d/S[0-9]{2}' + re.escape(service) + r'(?: -> [^\n]+)?$', paths, re.M),
+                f'Missing startup link for {service}')
+    samba = contents('etc/init.d/samba4')
+    require(b'ARTHUR_HAS_SHARE' in samba and b'always_on' in samba, 'Missing Samba demand check')
+    require(b'PROCD_RELOAD_DELAY=2000' in contents('etc/init.d/wsdd2'), 'Missing wsdd2 reload delay')
 
 
 def check_size(image):
@@ -148,13 +188,8 @@ def verify(folder):
                 'Missing or stale Arthur upgrade check in the firmware')
         boot = subprocess.check_output(['unsquashfs', '-cat', fs, 'etc/init.d/boot'])
         require(b'[ -x /sbin/wifi ] && /sbin/wifi config' in boot, 'Unguarded Wi-Fi startup')
-        sysctl = subprocess.run(
-            ['unsquashfs', '-cat', fs, 'etc/sysctl.d/99-openclash-neo.conf'],
-            capture_output=True, text=True,
-        )
-        require(sysctl.returncode == 0 and 'vm.overcommit_memory = 1' in sysctl.stdout.splitlines(),
-                'Missing OpenClash Neo memory setting in the firmware')
         paths = subprocess.check_output(['unsquashfs', '-ls', fs], text=True)
+        check_runtime(fs, paths)
         require('/etc/rc.button/rfkill' not in paths and '/etc/rc.button/reset' in paths,
                 'Expected the reset button without a wireless switch')
         bad = re.findall(r'^.*(?:/(?:ath11k|ath10k|iw|wifi|wpad|hostapd|wpa_supplicant|11-ath11k-caldata|11_fix_wifi_mac)(?:/|$)|/(?:ath11k\w*|mac80211|cfg80211)\.ko).*$', paths, re.M)
@@ -164,10 +199,7 @@ def verify(folder):
 
 if __name__ == '__main__':
     check_config(Path('.config').read_text())
-    for source, dest in [('kernel.config', 'env/kernel-config'),
-                         ('files/etc/sysctl.d/99-openclash-neo.conf', 'files/etc/sysctl.d/99-openclash-neo.conf')]:
-        require(Path(dest).is_file() and Path(dest).read_bytes() == (Path('arthur') / source).read_bytes(),
-                f'Missing or stale {dest}. Run bash arthur/prepare.sh first.')
+    check_staging()
     if len(sys.argv) > 1:
         kernel_configs = list(Path('build_dir').glob(
             'target-*/linux-qualcommax_ipq60xx/linux-6.12.*/.config'))

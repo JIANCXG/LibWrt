@@ -24,7 +24,7 @@ apk add --allow-untrusted /tmp/openclash-neo-0.48.2.6-arm64.apk
 | 应用 | 配置 |
 | --- | --- |
 | PassWall | 使用 Xray 核心，预装 GeoIP、GeoSite 和 GeoView，未预设节点或订阅，不附带 Sing-Box、SmartDNS 和额外代理服务端 |
-| Samba4 | 支持通过 LuCI 配置局域网文件共享。共享 USB 存储前请确认挂载路径和访问权限 |
+| Samba4 | 支持通过 LuCI 配置局域网文件共享，默认按共享配置启动。共享 USB 存储前请确认挂载路径和访问权限 |
 | Argon | 可在 LuCI 中选择的管理界面主题 |
 | UPnP | 使用 miniupnpd 的 nftables 后端，按需开启 |
 | iStore | 固定 LinkEase 软件源版本，使用 APK 兼容组件。商店内容依赖在线服务 |
@@ -35,6 +35,22 @@ apk add --allow-untrusted /tmp/openclash-neo-0.48.2.6-arm64.apk
 [有线 LuCI 处理脚本](arthur/wired_luci.py) 在软件源安装前移除无线页面、信道分析、无线统计和 iwinfo 依赖，保留网络接口、实时流量和系统负载。更新 LuCI 源时需重新检查此脚本。在线替换 LuCI 核心包可能恢复上游无线依赖。
 
 专用配置保留内核 QCA807X PHY、QCA SSDK 和 NSS 数据通路，通过亚瑟专用内核配置停用 WCSS 加载器及 QCA808X，排除 Aquantia、QCA83xx、QCA8K DSA 及 DSA 核心模块。保留 USB 存储。
+
+## 网络与内存
+
+**网口调度**　亚瑟的 WAN 和三个 LAN 由 ECM 和系统网络服务统一管理 Linux 收包调度。启动末尾的 `set-irq-affinity` 只设置这四个端口的发包队列（XPS），保留 NSS 自身的收包策略和硬件中断设置。
+
+**文件共享**　使用默认模板时，未配置共享的设备不常驻运行 `smbd` 和 `nmbd`。在 LuCI 中添加首个带名称和路径的共享并保存应用后，Samba4 自动启动。删除最后一个共享并应用后，服务退出。已有共享、自定义 `smb.conf` 或模板、域服务和 Winbind 仍沿用原启动方式。如需无共享时也保持运行，可通过 SSH 执行以下命令。将 `1` 改为 `0` 并重新执行即可恢复按需模式。
+
+```sh
+uci set 'samba4.@samba[0].always_on=1'
+uci commit samba4
+reload_config
+```
+
+**压缩交换空间**　未指定容量时，ZRAM 默认提供 64 MiB 逻辑交换空间，按实际使用占用内存，不回写 eMMC。保留已有的容量、压缩算法和优先级设置。可在 LuCI 系统设置中调整容量，或执行 `/etc/init.d/zram disable` 并在下次重启时停用。保留 OpenClash Neo 更新订阅所需的 `vm.overcommit_memory=1`。
+
+**真机观察**　运行 `arthur-status` 查看当前队列、内存、ZRAM 和相关进程。运行 `arthur-status 60` 可在前台连续采样 60 次，间隔约一秒。建议在更新订阅和传输共享文件时观察采样期间最低可用内存 `min_available_kib`、ZRAM 实际内存占用 `ram_bytes`，以及 `oom_kill` 计数是否增加。命令只读，不安装后台监控服务。
 
 ## 下载与核对
 
@@ -76,7 +92,7 @@ sh /tmp/check-space.sh /tmp/实际文件名-sysupgrade.bin
 
 ## 本地复现
 
-使用非 root Linux 环境，依赖列表见主工作流。本地和 CI 共用[构建准备脚本](arthur/prepare.sh)，用于核对并安装锁定的 feeds、裁剪 LuCI、复制内核配置及 OpenClash Neo 内存设置，最后展开并检查固件配置。复现指定版本时，请在进入仓库后先检出对应标签。旧标签缺少准备脚本时，请按该标签的主工作流操作。
+使用非 root Linux 环境，依赖列表见主工作流。本地和 CI 共用[构建准备脚本](arthur/prepare.sh)，用于核对并安装锁定的 feeds、裁剪 LuCI、应用 [Samba4 按需启动修改](arthur/wired_samba.py)、复制内核配置、内存设置和诊断脚本，最后展开并检查固件配置。复现指定版本时，请在进入仓库后先检出对应标签。旧标签缺少准备脚本时，请按该标签的主工作流操作。
 
 ```bash
 git clone -b 25.12-nss --single-branch https://github.com/JIANCXG/LibWrt.git &&

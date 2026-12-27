@@ -1,0 +1,70 @@
+#!/bin/sh
+# Read-only snapshots. Never print process arguments, subscriptions or peers.
+samples=${1-1}
+case "$samples" in
+	''|*[!0-9]*|0*) samples=0 ;;
+esac
+if [ "$#" -gt 1 ] || ! [ "$samples" -gt 0 ] 2>/dev/null; then
+	echo "Usage: arthur-status [number-of-samples]" >&2
+	exit 1
+fi
+
+metric() {
+	local value
+	[ -r "$2" ] || return 0
+	IFS= read -r value < "$2" || [ -n "$value" ] || return 0
+	printf '%s=%s\n' "$1" "$value"
+}
+
+process_memory() {
+	local entry name field kb unit
+	for entry in /proc/[0-9]*; do
+		# A subscription update can finish between reading comm and status.
+		read -r name 2>/dev/null < "$entry/comm" || continue
+		case "$name" in
+			ruby*|mihomo*|clash*|openclash*|xray*|sing-box|smbd*|nmbd|winbindd|samba|wsdd2) ;;
+			*) continue ;;
+		esac
+		while read -r field kb unit; do
+			[ "$field" = VmRSS: ] || continue
+			printf '%s[%s].rss_kib=%s\n' "$name" "${entry##*/}" "$kb"
+			break
+		done 2>/dev/null < "$entry/status"
+	done
+}
+
+metric overcommit /proc/sys/vm/overcommit_memory
+metric nss_rps /proc/sys/dev/nss/rps/enable
+for dev in wan lan1 lan2 lan3; do
+	for q in /sys/class/net/"$dev"/queues/rx-*; do
+		metric "$dev.${q##*/}.rps_cpus" "$q/rps_cpus"
+		metric "$dev.${q##*/}.rps_flow_cnt" "$q/rps_flow_cnt"
+	done
+	for q in /sys/class/net/"$dev"/queues/tx-*; do
+		metric "$dev.${q##*/}.xps_cpus" "$q/xps_cpus"
+	done
+done
+
+minimum=
+while [ "$samples" -gt 0 ]; do
+	printf '\n--- %s ---\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+	available=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+	if [ -n "$available" ]; then
+		if [ -z "$minimum" ] || [ "$available" -lt "$minimum" ]; then
+			minimum=$available
+		fi
+		printf 'available_kib=%s min_available_kib=%s\n' "$available" "$minimum"
+	fi
+	awk '/^Swap(Total|Free):/ {print}' /proc/meminfo
+	awk '/^(oom_kill|pswpin|pswpout) / {print}' /proc/vmstat
+	for stat in /sys/block/zram*/mm_stat; do
+		[ -r "$stat" ] || continue
+		dev=${stat%/*}
+		awk -v dev="${dev##*/}" '{printf "%s data_bytes=%s compressed_bytes=%s ram_bytes=%s\n", dev,$1,$2,$3}' "$stat"
+	done
+	metric ecm_ipv4_accelerated /sys/kernel/debug/ecm/ecm_nss_ipv4/accelerated_count
+	metric ecm_ipv6_accelerated /sys/kernel/debug/ecm/ecm_nss_ipv6/accelerated_count
+	process_memory
+	samples=$((samples - 1))
+	[ "$samples" -eq 0 ] || sleep 1
+done

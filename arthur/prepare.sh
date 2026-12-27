@@ -16,6 +16,7 @@ while read -r kind name source || [[ -n $kind ]]; do
 done < arthur/feeds.lock
 
 python3 arthur/wired_luci.py
+python3 arthur/wired_samba.py
 ./scripts/feeds update -i luci
 ./scripts/feeds install -p istore luci-app-store
 ./scripts/feeds install -a
@@ -25,8 +26,9 @@ if [[ ! -f package/feeds/istore/luci-app-store/Makefile ]]; then
 fi
 
 install -Dm644 arthur/kernel.config env/kernel-config
-sysctl=files/etc/sysctl.d/99-openclash-neo.conf
-install -Dm644 "arthur/$sysctl" "$sysctl"
+install -Dm644 arthur/files/etc/sysctl.d/99-openclash-neo.conf files/etc/sysctl.d/99-openclash-neo.conf
+install -Dm755 arthur/files/etc/uci-defaults/95-arthur-zram files/etc/uci-defaults/95-arthur-zram
+install -Dm755 arthur/files/usr/sbin/arthur-status files/usr/sbin/arthur-status
 cp arthur/wired.config .config
 make defconfig
 if ! grep -qx 'CONFIG_PACKAGE_luci-app-store=y' .config; then
