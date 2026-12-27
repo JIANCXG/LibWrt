@@ -10,6 +10,8 @@ from pathlib import Path
 MAX_IMAGE_BYTES = 100_000_000
 KERNEL_BYTES = 6 * 1024 * 1024
 BOARD = 'jdcloud_re-ss-01'
+Q6 = '/reserved-memory/memory@4ab00000'
+NSS = '/reserved-memory/memory@40000000'
 DEVICE = 'CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_' + BOARD
 OVERLAY = ('etc/sysctl.d/99-openclash-neo.conf', 'etc/uci-defaults/95-arthur-zram',
            'usr/sbin/arthur-status')
@@ -151,6 +153,49 @@ def read_upgrade(image):
         return [archive.extractfile(member).read() for member in payloads]
 
 
+def fdt_get(blob, node, key, kind='s'):
+    return subprocess.check_output(['fdtget', '-t', kind, blob, node, key], text=True).strip()
+
+
+def check_board(dtb, *, q6_trial=False):
+    """Validate the compiled DTB, including references resolved by the linker."""
+    def cells(node, key):
+        return [int(v, 16) for v in fdt_get(dtb, node, key, 'x').split()]
+
+    def status(node):
+        props = subprocess.check_output(['fdtget', '-p', dtb, node], text=True).split()
+        return fdt_get(dtb, node, 'status') if 'status' in props else 'okay'
+
+    require(fdt_get(dtb, '/', 'compatible').split() == ['jdcloud,re-ss-01', 'qcom,ipq6018'],
+            'Wrong device tree')
+    wcss = '/soc@0/remoteproc@cd00000'
+    for node in (wcss, '/soc@0/wifi@c000000'):
+        require(status(node) == 'disabled', f'Enabled or missing: {node}')
+    for node in ('/soc@0/nss-common', '/soc@0/nss@40000000'):
+        require(status(node) in ('ok', 'okay'), f'Disabled NSS node: {node}')
+    require(cells('/soc@0/nss@40000000', 'qcom,load-addr') == [0x40000000],
+            'Unexpected NSS load address')
+    for node, address, size in ((NSS, 0x40000000, 0x01000000), (Q6, 0x4ab00000, 0x03700000)):
+        require(cells(node, 'reg') == [0, address, 0, size], f'Unexpected region: {node}')
+        require('no-map' in subprocess.check_output(['fdtget', '-p', dtb, node], text=True).split(),
+                f'Missing no-map: {node}')
+        expected = ('disabled',) if q6_trial and node == Q6 else ('okay', 'ok')
+        require(status(node) in expected, f'Unexpected reservation status: {node}')
+    q6 = cells(Q6, 'phandle')
+    nss = cells(NSS, 'phandle')
+    require(len(q6) == len(nss) == 1 and q6 != nss and q6[0] and nss[0], 'Bad memory phandles')
+    require(cells(wcss, 'memory-region') == q6, 'Unexpected WCSS memory')
+    require(cells('/soc@0/nss-common', 'memory-region') == nss, 'Unexpected NSS memory')
+    tree = subprocess.check_output(['dtc', '-q', '-s', '-I', 'dtb', '-O', 'dts', dtb], text=True)
+    require('qcom,wlanredirect-enabled' not in tree and
+            'qcom,wlan-dataplane-offload-enabled' not in tree, 'WLAN offload enabled')
+    # Refuse a new Q6 consumer even if the original WCSS is still disabled.
+    refs = re.findall(r'^\s*memory-region\s*=\s*<([^;]+)>;', tree, re.M)
+    handles = [int(v, 16) for ref in refs for v in ref.split()]
+    require(handles.count(q6[0]) == 1, 'Unexpected Q6 memory consumer')
+    return tree
+
+
 def verify(folder):
     factory, = folder.glob('*-jdcloud_re-ss-01-squashfs-factory.bin')
     upgrade, = folder.glob('*-jdcloud_re-ss-01-squashfs-sysupgrade.bin')
@@ -174,13 +219,7 @@ def verify(folder):
         fit = Path(tmp) / 'kernel.itb'
         fit.write_bytes(kernel)
         subprocess.run(['dumpimage', '-T', 'flat_dt', '-p', '1', '-o', dtb, fit], check=True)
-        tree = subprocess.check_output(['dtc', '-q', '-I', 'dtb', '-O', 'dts', dtb], text=True)
-        require('jdcloud,re-ss-01' in tree, 'Wrong device tree')
-        for node in ('wifi@c000000', 'remoteproc@cd00000'):
-            block = re.search(r'\b' + node + r'\s*\{([^{}]*)', tree)
-            require(block and 'status = "disabled";' in block[1], f'Enabled or missing: {node}')
-        require('qcom,wlanredirect-enabled' not in tree and
-                'qcom,wlan-dataplane-offload-enabled' not in tree, 'WLAN offload enabled')
+        check_board(dtb)
         fs = Path(tmp) / 'root.squashfs'
         fs.write_bytes(root)
         preflight = subprocess.check_output(['unsquashfs', '-cat', fs, 'lib/upgrade/arthur-check'])
