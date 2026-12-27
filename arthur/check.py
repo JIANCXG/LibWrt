@@ -157,7 +157,7 @@ def fdt_get(blob, node, key, kind='s'):
     return subprocess.check_output(['fdtget', '-t', kind, blob, node, key], text=True).strip()
 
 
-def check_board(dtb, *, q6_trial=False):
+def check_board(dtb):
     """Validate the compiled DTB, including references resolved by the linker."""
     def cells(node, key):
         return [int(v, 16) for v in fdt_get(dtb, node, key, 'x').split()]
@@ -179,7 +179,7 @@ def check_board(dtb, *, q6_trial=False):
         require(cells(node, 'reg') == [0, address, 0, size], f'Unexpected region: {node}')
         require('no-map' in subprocess.check_output(['fdtget', '-p', dtb, node], text=True).split(),
                 f'Missing no-map: {node}')
-        expected = ('disabled',) if q6_trial and node == Q6 else ('okay', 'ok')
+        expected = ('disabled',) if node == Q6 else ('okay', 'ok')
         require(status(node) in expected, f'Unexpected reservation status: {node}')
     q6 = cells(Q6, 'phandle')
     nss = cells(NSS, 'phandle')
@@ -193,7 +193,6 @@ def check_board(dtb, *, q6_trial=False):
     refs = re.findall(r'^\s*memory-region\s*=\s*<([^;]+)>;', tree, re.M)
     handles = [int(v, 16) for ref in refs for v in ref.split()]
     require(handles.count(q6[0]) == 1, 'Unexpected Q6 memory consumer')
-    return tree
 
 
 def verify(folder):

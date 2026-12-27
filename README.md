@@ -52,9 +52,9 @@ reload_config
 
 **真机观察**　运行 `arthur-status` 查看当前队列、内存、ZRAM 和相关进程。运行 `arthur-status 60` 可在前台连续采样 60 次，间隔约一秒。建议在更新订阅和传输共享文件时观察采样期间最低可用内存 `min_available_kib`、ZRAM 实际内存占用 `ram_bytes`，以及 `oom_kill` 计数是否增加。命令只读，不安装后台监控服务。
 
-### Q6 内存实验
+### Q6 内存优化
 
-正式固件继续预留 55 MiB 给 Q6，并保留 NSS 的 16 MiB 区域。[第三阶段对照实验](arthur/Q6.md)仅生成两份从内存启动的 `.itb`，用于核对停用 Q6 预留后真机可用的内存和稳定性。**实验镜像不能刷写。** 没有可靠恢复手段时，可先用[只读报告脚本](arthur/q6-report.sh)检查现有系统。
+第三阶段在亚瑟专用设备树中停用 WCSS 的 55 MiB Q6 预留区，保留 NSS 的 16 MiB 预留和其他内存区域。Factory 和 Sysupgrade 使用同一份内核与设备树。实际可用内存增量和稳定性需真机验证。可将[只读报告脚本](arthur/q6-report.sh)复制到路由器后执行 `sh /tmp/q6-report.sh`，对比升级前后的 `MemTotal` 和运行中的设备树。第二阶段提交 `48d3b122` 保留原内存布局。
 
 ## 下载与核对
 
@@ -86,7 +86,7 @@ sh /tmp/check-space.sh /tmp/实际文件名-sysupgrade.bin
 
 ## 构建与维护
 
-[主工作流](.github/workflows/arthur.yml) 在 GitHub Actions 启用后支持手动运行、分支代码推送和每月定时重建（北京时间每月 2 日 03:17）。仅修改 Markdown 或维护工作流时跳过编译。手动勾选 `q6_lab` 或推送以 `[q6-lab]` 开头的最新提交时，只上传 RAM 实验产物，跳过正式发布。下载目录 `dl` 和编译缓存 `.ccache` 分开保存和复用。
+[主工作流](.github/workflows/arthur.yml) 在 GitHub Actions 启用后支持手动运行、分支代码推送和每月定时重建（北京时间每月 2 日 03:17）。仅修改 Markdown 或维护工作流时跳过编译。下载目录 `dl` 和编译缓存 `.ccache` 分开保存和复用。
 
 构建前检查展开后的配置。发布前用[检查脚本](arthur/check.py)核对两份镜像的设备标识、内核、根文件系统、软件包和设备树。内核占用达到 6 MiB 上限的 90% 时发出预警，超过上限则停止发布。自动检查不包括真机启动、端口连通性或吞吐量测试。
 

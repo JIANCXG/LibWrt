@@ -4,29 +4,20 @@ on:
     branches: [25.12-nss]
     paths-ignore: ['**.md', '.github/workflows/maintenance.yml']
   workflow_dispatch:
-    inputs:
-      q6_lab:
-        description: 'Q6 内存启动对照实验（仅上传两份 RAM 镜像，不发布刷机包）'
-        type: boolean
-        default: false
   schedule:
     - cron: '17 19 1 * *'
 
 permissions:
   contents: read
 
-env:
-  Q6_LAB: ${{ inputs.q6_lab || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[q6-lab]')) }}
-
 concurrency:
-  group: arthur-${{ github.ref }}${{ (inputs.q6_lab || startsWith(github.event.head_commit.message, '[q6-lab]')) && '-q6-lab' || '' }}
-  cancel-in-progress: false
+  # A replacement for the retired Q6 RAM build must not interrupt wired releases.
+  group: arthur-${{ github.ref }}${{ startsWith(github.event.head_commit.message, '[replace-q6-lab]') && '-q6-lab' || '' }}
+  cancel-in-progress: ${{ startsWith(github.event.head_commit.message, '[replace-q6-lab]') }}
 
 jobs:
   build:
     if: github.ref == 'refs/heads/25.12-nss'
-    outputs:
-      firmware: ${{ steps.firmware.outputs.artifact-id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     defaults:
@@ -117,25 +108,7 @@ jobs:
           cd release
           sha256sum *.bin *.manifest *.buildinfo full.config version.txt > sha256sums
 
-      - name: Build and compare RAM-only Q6 test images
-        if: env.Q6_LAB == 'true'
-        run: |
-          python3 -m arthur.q6_lab q6-lab
-          cd q6-lab
-          sha256sum -c sha256sums
-          stat -c '%n %s bytes' *.itb >> "$GITHUB_STEP_SUMMARY"
-
       - uses: actions/upload-artifact@v4
-        if: env.Q6_LAB == 'true'
-        with:
-          name: arthur-q6-RAM-ONLY
-          retention-days: 7
-          path: q6-lab/
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        id: firmware
-        if: env.Q6_LAB == 'false'
         with:
           name: firmware
           overwrite: true
@@ -145,7 +118,6 @@ jobs:
 
   publish:
     needs: build
-    if: needs.build.outputs.firmware != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: write
