@@ -32,6 +32,10 @@ apk add --allow-untrusted /tmp/openclash-neo-0.48.2.6-arm64.apk
 
 纯净安装时 PassWall、UPnP 和定时重启默认关闭。保留旧配置升级时请核对已有设置。各版本的完整软件包列表见发布附件 `*.manifest`。
 
+本版沿用第 13 次构建的内存布局，保留 Q6 的 55 MiB 和 NSS 的 16 MiB 预留区。LuCI 仍会拒绝签名不受信任的 APK。
+
+固件保留 iStore 和 video 编译源。更新软件包列表时使用 iStore 独立的 `compat.list`，不再请求默认镜像上缺失的 `istore` 和 `video` 索引。保留配置升级时，首次启动仅清理 `distfeeds.list` 中这两个失效的默认地址，保留自定义镜像和 `customfeeds.list`。
+
 [有线 LuCI 处理脚本](arthur/wired_luci.py) 在软件源安装前移除无线页面、信道分析、无线统计和 iwinfo 依赖，保留网络接口、实时流量和系统负载。更新 LuCI 源时需重新检查此脚本。在线替换 LuCI 核心包可能恢复上游无线依赖。
 
 专用配置保留内核 QCA807X PHY、QCA SSDK 和 NSS 数据通路，通过亚瑟专用内核配置停用 WCSS 加载器及 QCA808X，排除 Aquantia、QCA83xx、QCA8K DSA 及 DSA 核心模块。保留 USB 存储。
@@ -51,10 +55,6 @@ reload_config
 **压缩交换空间**　未指定容量时，ZRAM 默认提供 64 MiB 逻辑交换空间，按实际使用占用内存，不回写 eMMC。保留已有的容量、压缩算法和优先级设置。可在 LuCI 系统设置中调整容量，或执行 `/etc/init.d/zram disable` 并在下次重启时停用。保留 OpenClash Neo 更新订阅所需的 `vm.overcommit_memory=1`。
 
 **真机观察**　运行 `arthur-status` 查看当前队列、内存、ZRAM 和相关进程。运行 `arthur-status 60` 可在前台连续采样 60 次，间隔约一秒。建议在更新订阅和传输共享文件时观察采样期间最低可用内存 `min_available_kib`、ZRAM 实际内存占用 `ram_bytes`，以及 `oom_kill` 计数是否增加。命令只读，不安装后台监控服务。
-
-### Q6 内存优化
-
-第三阶段在亚瑟专用设备树中停用 WCSS 的 55 MiB Q6 预留区，保留 NSS 的 16 MiB 预留和其他内存区域。Factory 和 Sysupgrade 使用同一份内核与设备树。实际可用内存增量和稳定性需真机验证。可将[只读报告脚本](arthur/q6-report.sh)复制到路由器后执行 `sh /tmp/q6-report.sh`，对比升级前后的 `MemTotal` 和运行中的设备树。第二阶段提交 `48d3b122` 保留原内存布局。
 
 ## 下载与核对
 

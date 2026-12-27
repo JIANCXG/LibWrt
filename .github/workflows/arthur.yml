@@ -11,9 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  # A replacement for the retired Q6 RAM build must not interrupt wired releases.
-  group: arthur-${{ github.ref }}${{ startsWith(github.event.head_commit.message, '[replace-q6-lab]') && '-q6-lab' || '' }}
-  cancel-in-progress: ${{ startsWith(github.event.head_commit.message, '[replace-q6-lab]') }}
+  group: arthur-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:

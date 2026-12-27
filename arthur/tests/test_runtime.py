@@ -14,6 +14,13 @@ FILES = TOP / 'arthur/files'
 AFFINITY = TOP / 'target/linux/qualcommax/base-files/etc/init.d/set-irq-affinity'
 DEFAULTS = FILES / 'etc/uci-defaults/95-arthur-zram'
 STATUS = FILES / 'usr/sbin/arthur-status'
+APK_DEFAULTS = FILES / 'etc/uci-defaults/zz-arthur-apk-feeds'
+MIRROR = 'https://mirrors.vsean.net/openwrt/releases/25.12-SNAPSHOT'
+PKGS = MIRROR + '/packages/aarch64_cortex-a53/'
+DISTFEEDS = '\n'.join([MIRROR + '/targets/qualcommax/ipq60xx/packages/packages.adb'] +
+                      [PKGS + name + '/packages.adb' for name in
+                       ('base', 'luci', 'packages', 'routing', 'telephony')])
+COMPAT = 'https://istore.istoreos.com/repo-apk/all/compat/packages.adb'
 SHELL = shutil.which('bash') or 'sh'
 
 
@@ -104,9 +111,38 @@ class RuntimeTest(unittest.TestCase):
         self.assertIn('mihomo[16].rss_kib=17000', output)
         self.assertNotIn('private', output)
 
+    def test_upgrade_removes_only_stale_apk_urls(self):
+        old = PKGS + 'video/packages.adb'
+        original = PKGS.replace('mirrors.vsean.net/openwrt', 'downloads.immortalwrt.org')
+        keep = '\n'.join([DISTFEEDS, '# ' + old, old.replace('25.12-SNAPSHOT', '25.12.1'),
+                          old.replace('mirrors.vsean.net', 'example.org')])
+        folder = 'etc/apk/repositories.d/'
+        dist = self.write(folder + 'distfeeds.list', keep + '\n' + old + '\n' + original + 'istore/packages.adb')
+        compat = self.write(folder + 'compat.list', COMPAT)
+        custom = self.write(folder + 'customfeeds.list', old)
+        script = APK_DEFAULTS.read_text().replace('/etc/apk/', './etc/apk/')
+        for _ in range(2):
+            subprocess.run([SHELL, '-c', script], cwd=self.base, check=True)
+            self.assertEqual(dist.read_text(), keep + '\n')
+            self.assertEqual(compat.read_text(), COMPAT + '\n')
+            self.assertEqual(custom.read_text(), old + '\n')
+
+    def test_apk_repository_checks(self):
+        check.check_repositories(DISTFEEDS.encode(), COMPAT.encode())
+        for name in ('istore', 'video'):
+            with self.assertRaises(SystemExit):
+                check.check_repositories((DISTFEEDS + '\n' + PKGS + name + '/packages.adb').encode(),
+                                         COMPAT.encode())
+        with self.assertRaises(SystemExit):
+            check.check_repositories(DISTFEEDS.encode(), b'')
+        with self.assertRaises(SystemExit):
+            check.check_repositories(DISTFEEDS.replace('/luci/', '/missing/').encode(), COMPAT.encode())
+
     def test_firmware_requires_on_demand_services_and_startup_links(self):
         data = {p: (FILES / p).read_bytes() for p in check.OVERLAY}
-        data.update({'etc/init.d/set-irq-affinity': AFFINITY.read_bytes(),
+        data.update({'etc/apk/repositories.d/distfeeds.list': DISTFEEDS.encode(),
+                     'etc/apk/repositories.d/compat.list': COMPAT.encode(),
+                     'etc/init.d/set-irq-affinity': AFFINITY.read_bytes(),
                      'etc/init.d/samba4': b'ARTHUR_HAS_SHARE always_on',
                      'etc/init.d/wsdd2': b'PROCD_RELOAD_DELAY=2000'})
         paths = '\n'.join(f'squashfs-root/etc/rc.d/S99{service}' for service in (

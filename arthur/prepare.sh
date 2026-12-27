@@ -28,6 +28,7 @@ fi
 install -Dm644 arthur/kernel.config env/kernel-config
 install -Dm644 arthur/files/etc/sysctl.d/99-openclash-neo.conf files/etc/sysctl.d/99-openclash-neo.conf
 install -Dm755 arthur/files/etc/uci-defaults/95-arthur-zram files/etc/uci-defaults/95-arthur-zram
+install -Dm755 arthur/files/etc/uci-defaults/zz-arthur-apk-feeds files/etc/uci-defaults/zz-arthur-apk-feeds
 install -Dm755 arthur/files/usr/sbin/arthur-status files/usr/sbin/arthur-status
 cp arthur/wired.config .config
 make defconfig

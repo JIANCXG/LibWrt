@@ -1,4 +1,4 @@
-"""Verify the wired board override and the compiled Q6/NSS memory checks."""
+"""Verify the original Arthur Q6 and NSS reservations."""
 from pathlib import Path
 import re
 import shutil
@@ -28,10 +28,10 @@ DTS = '''/dts-v1/;
 
 
 class Q6Test(unittest.TestCase):
-    def test_release_requires_disabled_q6_and_unchanged_nss(self):
+    def test_release_requires_both_reservations(self):
         values = {
             '/': {'compatible': 'jdcloud,re-ss-01 qcom,ipq6018'},
-            check.Q6: {'status': 'disabled', 'reg': '0 4ab00000 0 3700000', 'phandle': '1b', 'no-map': ''},
+            check.Q6: {'reg': '0 4ab00000 0 3700000', 'phandle': '1b', 'no-map': ''},
             check.NSS: {'reg': '0 40000000 0 1000000', 'phandle': '23', 'no-map': ''},
             '/soc@0/wifi@c000000': {'status': 'disabled'},
             '/soc@0/remoteproc@cd00000': {'status': 'disabled', 'memory-region': '1b'},
@@ -49,12 +49,9 @@ class Q6Test(unittest.TestCase):
 
         with patch('arthur.check.subprocess.check_output', side_effect=query):
             check.check_board('wired')
-            with patch.dict(values[check.Q6]):
-                del values[check.Q6]['status']
-                with self.assertRaises(SystemExit):
-                    check.check_board('still-reserved')
             for node, prop, value in [(check.NSS, 'reg', '0 40000000 0 800000'),
                                       (check.NSS, 'status', 'disabled'),
+                                      (check.Q6, 'status', 'disabled'),
                                       ('/soc@0/remoteproc@cd00000', 'status', 'okay'),
                                       (check.Q6, 'reg', '0 4ab00000 0 5500000'),
                                       ('/soc@0/nss-common', 'memory-region', '1b'),
@@ -68,9 +65,11 @@ class Q6Test(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('dtc') and shutil.which('fdtget'),
                          'requires device-tree-compiler')
-    def test_board_override_with_dtc(self):
-        source = Path('target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts')
-        override, = re.findall(r'&q6_region\s*\{[^{}]*\};', source.read_text())
+    def test_board_reservations_with_dtc(self):
+        qcom = Path('target/linux/qualcommax/files/arch/arm64/boot/dts/qcom')
+        source = (qcom / 'ipq6018-512m.dtsi').read_text() + (qcom / 'ipq6000-re-ss-01.dts').read_text()
+        override = '\n'.join(re.findall(r'&q6_region\s*\{[^{}]*\};', source))
+        self.assertIn('&q6_region', override)
         with tempfile.TemporaryDirectory() as tmp:
             dtb = Path(tmp) / 'board.dtb'
             subprocess.run(['dtc', '-q', '-I', 'dts', '-O', 'dtb', '-o', dtb],

@@ -14,7 +14,7 @@ Q6 = '/reserved-memory/memory@4ab00000'
 NSS = '/reserved-memory/memory@40000000'
 DEVICE = 'CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_' + BOARD
 OVERLAY = ('etc/sysctl.d/99-openclash-neo.conf', 'etc/uci-defaults/95-arthur-zram',
-           'usr/sbin/arthur-status')
+           'etc/uci-defaults/zz-arthur-apk-feeds', 'usr/sbin/arthur-status')
 ZRAM_OPTIONS = {'SWAP', 'ZRAM_BACKEND_LZO', 'ZRAM_BACKEND_LZ4', 'ZRAM_BACKEND_ZSTD'}
 WIRELESS = re.compile(
     r'^(kmod-(ath.*|mac80211.*|cfg80211.*|mt76.*|rt2x00.*|qca-nss-drv-wifi.*)'
@@ -68,6 +68,8 @@ def check_config(config):
     require(devices == {DEVICE}, f'Unexpected device selection: {devices}')
     require('CONFIG_CCACHE' in enabled, 'ccache disabled after defconfig')
     require('CONFIG_USE_APK' in enabled, 'APK support required for iStore')
+    require(not {'CONFIG_FEED_istore', 'CONFIG_FEED_video'} & enabled,
+            'Unavailable iStore or video APK index enabled')
     missing = {'CONFIG_KERNEL_' + name for name in ZRAM_OPTIONS} - enabled
     require(not missing, f'Missing swap or compression options: {sorted(missing)}')
     require('CONFIG_TARGET_MULTI_PROFILE' not in enabled, 'Multiple profiles enabled')
@@ -97,10 +99,29 @@ def check_staging():
     require(os.access('files/usr/sbin/arthur-status', os.X_OK), 'arthur-status is not executable')
 
 
+def check_repositories(distfeeds, compat):
+    def active(data):
+        return {line.strip() for line in data.decode().splitlines()
+                if line.strip() and not line.lstrip().startswith('#')}
+
+    feeds = active(distfeeds)
+    require(not any(url.endswith(('/istore/packages.adb', '/video/packages.adb')) for url in feeds),
+            'Unavailable iStore or video APK index in distfeeds.list')
+    for repo in ('base', 'luci', 'packages', 'routing', 'telephony'):
+        suffix = f'/packages/aarch64_cortex-a53/{repo}/packages.adb'
+        require(any(url.endswith(suffix) for url in feeds), f'Missing APK feed: {repo}')
+    require(any(url.endswith('/targets/qualcommax/ipq60xx/packages/packages.adb') for url in feeds),
+            'Missing target APK feed')
+    require('https://istore.istoreos.com/repo-apk/all/compat/packages.adb' in active(compat),
+            'Missing iStore compatibility feed')
+
+
 def check_runtime(fs, paths):
     def contents(path):
         return subprocess.check_output(['unsquashfs', '-cat', fs, path])
 
+    check_repositories(contents('etc/apk/repositories.d/distfeeds.list'),
+                       contents('etc/apk/repositories.d/compat.list'))
     installed = {path: contents(path) for path in OVERLAY}
     for path, data in installed.items():
         require(data == (Path('arthur/files') / path).read_bytes(),
@@ -179,8 +200,7 @@ def check_board(dtb):
         require(cells(node, 'reg') == [0, address, 0, size], f'Unexpected region: {node}')
         require('no-map' in subprocess.check_output(['fdtget', '-p', dtb, node], text=True).split(),
                 f'Missing no-map: {node}')
-        expected = ('disabled',) if node == Q6 else ('okay', 'ok')
-        require(status(node) in expected, f'Unexpected reservation status: {node}')
+        require(status(node) in ('okay', 'ok'), f'Unexpected reservation status: {node}')
     q6 = cells(Q6, 'phandle')
     nss = cells(NSS, 'phandle')
     require(len(q6) == len(nss) == 1 and q6 != nss and q6[0] and nss[0], 'Bad memory phandles')

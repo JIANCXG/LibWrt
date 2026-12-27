@@ -219,11 +219,6 @@
 	status = "disabled";
 };
 
-/* Wired-only RE-SS-01: WCSS stays off. Keep the separate NSS reservation. */
-&q6_region {
-	status = "disabled";
-};
-
 &nss0 {
 	/delete-property/ qcom,wlanredirect-enabled;
 	/delete-property/ qcom,wlan-dataplane-offload-enabled;

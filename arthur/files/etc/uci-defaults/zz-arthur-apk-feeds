@@ -1,0 +1,8 @@
+#!/bin/sh
+# After 99-default-settings-chinese, clean restored stock lists on upgrades.
+# Leave user mirrors, customfeeds.list and iStore's compat.list untouched.
+list=/etc/apk/repositories.d/distfeeds.list
+bad='^[[:space:]]*https://(downloads\.immortalwrt\.org|mirrors\.vsean\.net/openwrt)/releases/25\.12-SNAPSHOT/packages/aarch64_cortex-a53/(istore|video)/packages\.adb[[:space:]]*$'
+if [ -f "$list" ] && grep -Eq "$bad" "$list"; then
+	sed -i -r "\~$bad~d" "$list"
+fi
