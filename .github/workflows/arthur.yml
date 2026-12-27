@@ -38,46 +38,60 @@ jobs:
             python3-pyelftools qemu-utils genisoimage liblzma-dev zstd u-boot-tools squashfs-tools
           df -h .
 
-      - name: Resolve locked feeds and check wired profile
-        run: |
-          cp arthur/feeds.lock feeds.conf
-          ./scripts/feeds update -a
-          while read -r kind name source; do
-            [[ $(git -C "feeds/$name" rev-parse HEAD) == "${source##*^}" ]]
-          done < arthur/feeds.lock
-          python3 arthur/wired_luci.py
-          ./scripts/feeds update -i luci
-          ./scripts/feeds install -p istore luci-app-store
-          ./scripts/feeds install -a
-          test -f package/feeds/istore/luci-app-store/Makefile
-          install -Dm644 arthur/kernel.config env/kernel-config
-          install -Dm644 arthur/files/etc/sysctl.d/99-openclash-neo.conf files/etc/sysctl.d/99-openclash-neo.conf
-          cp arthur/wired.config .config
-          make defconfig
-          if ! grep -qx 'CONFIG_PACKAGE_luci-app-store=y' .config; then
-            grep -E 'PACKAGE_(luci-app-store|luci-lib-taskd|luci-compat|luci-lua-runtime|mount-utils|tar|libuci-lua|curl)(=| )' .config || true
-            grep -A25 -E 'config PACKAGE_luci-app-store$' tmp/.config-package.in || true
-            grep -A16 '^Package: luci-app-store$' tmp/.packageinfo || true
-            grep -i 'luci-app-store' tmp/info/.files-packageinfo-* || true
-          fi
-          python3 arthur/check.py
+      - name: Test Arthur checks
+        run: python3 -m unittest discover -s arthur/tests
 
-      - uses: actions/cache@v4
+      # Hash only source inputs, before feeds are linked into package/.
+      - name: Choose cache keys
+        id: keys
+        run: |
+          target="arthur-v2-$RUNNER_OS-$RUNNER_ARCH-ipq60xx"
+          echo "dl=$target-dl" >> "$GITHUB_OUTPUT"
+          echo "sources=${{ hashFiles('arthur/feeds.lock', 'arthur/wired.config', 'target/linux/generic/kernel-6.12', 'package/**/Makefile', 'tools/**/Makefile', 'toolchain/**') }}" >> "$GITHUB_OUTPUT"
+          echo "compiler=$target-ccache-${{ hashFiles('toolchain/**', 'tools/ccache/**') }}" >> "$GITHUB_OUTPUT"
+          echo "kernel=${{ hashFiles('arthur/kernel.config', 'include/kernel-*.mk', 'target/linux/generic/kernel-6.12', 'target/linux/qualcommax/config-6.12', 'target/linux/qualcommax/ipq60xx/config-default') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve locked feeds and check wired profile
+        run: bash arthur/prepare.sh
+
+      - name: Cache source downloads
+        uses: actions/cache@v4
         with:
-          path: |
-            .ccache
-            dl
-          key: arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/*', 'include/kernel-*.mk', 'target/linux/generic/kernel-6.12', 'target/linux/qualcommax/config-6.12', 'target/linux/qualcommax/ipq60xx/config-default') }}-${{ github.sha }}
+          path: dl
+          key: ${{ steps.keys.outputs.dl }}-${{ steps.keys.outputs.sources }}
           restore-keys: |
-            arthur-v1-${{ runner.os }}-${{ hashFiles('arthur/*', 'include/kernel-*.mk', 'target/linux/generic/kernel-6.12', 'target/linux/qualcommax/config-6.12', 'target/linux/qualcommax/ipq60xx/config-default') }}-
+            ${{ steps.keys.outputs.dl }}-
+
+      - name: Cache compiler results
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ${{ steps.keys.outputs.compiler }}-${{ steps.keys.outputs.kernel }}-${{ github.sha }}
+          restore-keys: |
+            ${{ steps.keys.outputs.compiler }}-${{ steps.keys.outputs.kernel }}-
+            ${{ steps.keys.outputs.compiler }}-
 
       - name: Download and compile
         env:
           CCACHE_MAXSIZE: 2G
+          CCACHE_COMPILERCHECK: content
+          CCACHE_STATSLOG: ${{ runner.temp }}/arthur-ccache.log
         run: |
+          SECONDS=0
           make download -j8 || make download -j1 V=s
+          echo "- Downloads: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+          SECONDS=0
           make -j"$(nproc)" || make -j1 V=s
+          echo "- Compilation: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
           CCACHE_DIR="$PWD/.ccache" staging_dir/host/bin/ccache -s
+          if [[ -s $CCACHE_STATSLOG ]]; then
+            {
+              echo '### ccache (this build)'
+              echo '```text'
+              staging_dir/host/bin/ccache --show-log-stats
+              echo '```'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Inspect images, device tree and package manifest
         run: |

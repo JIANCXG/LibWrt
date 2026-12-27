@@ -3,6 +3,7 @@ REQUIRE_IMAGE_METADATA=1
 
 RAMFS_COPY_BIN='fw_printenv fw_setenv head'
 RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
+[ "$(board_name)" != jdcloud,re-ss-01 ] || RAMFS_COPY_DATA="$RAMFS_COPY_DATA /lib/upgrade/arthur-check"
 
 remove_oem_ubi_volume() {
 	local oem_volume_name="$1"
@@ -28,7 +29,22 @@ remove_oem_ubi_volume() {
 }
 
 platform_check_image() {
-	return 0;
+	local label
+	[ "$(board_name)" = jdcloud,re-ss-01 ] || return 0
+	# Use the writer's resolver as well as checking the eMMC partition sizes.
+	for label in 0:HLOS rootfs; do
+		[ -b "$(find_mmc_part "$label")" ] || {
+			echo "Cannot resolve eMMC block device for $label" >&2
+			return 74
+		}
+	done
+	# A same-board factory FIT has valid metadata but cannot be split by
+	# the eMMC sysupgrade writer. Status 74 makes this failure non-forceable.
+	sh /lib/upgrade/arthur-check "$@" >/dev/null || return 74
+}
+
+platform_check_backup() {
+	platform_check_image "$1" "$2"
 }
 
 platform_do_upgrade() {
@@ -96,7 +112,14 @@ platform_do_upgrade() {
 		fw_setenv owrt_slotactive $((1 - active))
 		nand_do_upgrade "$1"
 		;;
-	jdcloud,re-ss-01|\
+	jdcloud,re-ss-01)
+		# Direct procd upgrades can supply a backup without running /sbin/sysupgrade.
+		# Abort the whole stage on failure, including platform_copy_config.
+		platform_check_image "$1" ${UPGRADE_BACKUP:+"$UPGRADE_BACKUP"} || exit 1
+		CI_KERNPART="0:HLOS"
+		CI_ROOTPART="rootfs"
+		emmc_upgrade_tar "$1"
+		;;
 	jdcloud,re-cs-02|\
 	jdcloud,re-cs-07|\
 	link,nn6000-v1|\

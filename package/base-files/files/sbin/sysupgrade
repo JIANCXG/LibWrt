@@ -425,6 +425,13 @@ else
 	export SAVE_CONFIG=0
 fi
 
+# Check the actual archive before services are stopped. Plain -T doesn't
+# generate a backup, so never inspect a stale CONF_TAR in that case.
+if [ "$SAVE_CONFIG" -eq 1 ] && { [ "$TEST" -eq 0 ] || [ -n "$CONF_IMAGE" ]; } &&
+   type platform_check_backup >/dev/null 2>&1; then
+	platform_check_backup "$IMAGE" "$CONF_TAR" || exit 1
+fi
+
 if [ $TEST -eq 1 ]; then
 	exit 0
 fi

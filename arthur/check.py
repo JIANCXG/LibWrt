@@ -1,4 +1,5 @@
 """Check the resolved OpenWrt configuration and the actual release payload."""
+import os
 import re
 import subprocess
 import sys
@@ -82,6 +83,34 @@ def check_size(image):
     require(0 < size <= MAX_IMAGE_BYTES, f'Invalid firmware size: {image.name}')
 
 
+def check_kernel_size(size):
+    require(0 < size <= KERNEL_BYTES, f'Invalid kernel size: {size:,} bytes (limit 6 MiB)')
+    report = (f'Kernel FIT: {size:,} / {KERNEL_BYTES:,} bytes ({size / KERNEL_BYTES:.2%}), '
+              f'{KERNEL_BYTES - size:,} bytes free')
+    print(report)
+    if size * 10 >= KERNEL_BYTES * 9:
+        print(f'::warning::Kernel slot at least 90% full. {report}')
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+            print(f'- {report}', file=summary)
+
+
+def read_upgrade(image):
+    directory = f'sysupgrade-{BOARD}'
+    with tarfile.open(image) as archive:
+        members = archive.getmembers()
+        require([m.name for m in members if m.isdir() and m.name.startswith('sysupgrade-')]
+                == [directory], 'Unexpected sysupgrade directory')
+        payloads = []
+        for name in ('kernel', 'root'):
+            found = [m for m in members if m.name == f'{directory}/{name}']
+            require(len(found) == 1 and found[0].isfile() and found[0].size > 0,
+                    f'Expected one non-empty sysupgrade {name}')
+            payloads.append(found[0])
+        check_kernel_size(payloads[0].size)
+        return [archive.extractfile(member).read() for member in payloads]
+
+
 def verify(folder):
     factory, = folder.glob('*-jdcloud_re-ss-01-squashfs-factory.bin')
     upgrade, = folder.glob('*-jdcloud_re-ss-01-squashfs-sysupgrade.bin')
@@ -93,13 +122,11 @@ def verify(folder):
         require(b'"jdcloud,re-ss-01"' in tail, f'Bad metadata: {image}')
     manifest, = folder.glob('*.manifest')
     check_packages({line.split()[0] for line in manifest.read_text().splitlines() if line.strip()})
-    with tarfile.open(upgrade) as archive:
-        kernel, root = [archive.extractfile(f'sysupgrade-{BOARD}/{name}').read()
-                        for name in ('kernel', 'root')]
+    kernel, root = read_upgrade(upgrade)
     raw = factory.read_bytes()
     size = int.from_bytes(root[40:48], 'little')
     offset = KERNEL_BYTES
-    require(raw.startswith(kernel) and 0 < len(kernel) <= offset, 'Kernel mismatch')
+    require(raw.startswith(kernel), 'Kernel mismatch')
     require(root.startswith(b'hsqs') and 96 <= size <= len(root)
             and raw[offset:offset+size] == root[:size], 'SquashFS mismatch')
     with tempfile.TemporaryDirectory() as tmp:
@@ -116,6 +143,11 @@ def verify(folder):
                 'qcom,wlan-dataplane-offload-enabled' not in tree, 'WLAN offload enabled')
         fs = Path(tmp) / 'root.squashfs'
         fs.write_bytes(root)
+        preflight = subprocess.check_output(['unsquashfs', '-cat', fs, 'lib/upgrade/arthur-check'])
+        require(preflight == Path('arthur/check-space.sh').read_bytes(),
+                'Missing or stale Arthur upgrade check in the firmware')
+        boot = subprocess.check_output(['unsquashfs', '-cat', fs, 'etc/init.d/boot'])
+        require(b'[ -x /sbin/wifi ] && /sbin/wifi config' in boot, 'Unguarded Wi-Fi startup')
         sysctl = subprocess.run(
             ['unsquashfs', '-cat', fs, 'etc/sysctl.d/99-openclash-neo.conf'],
             capture_output=True, text=True,
@@ -123,6 +155,8 @@ def verify(folder):
         require(sysctl.returncode == 0 and 'vm.overcommit_memory = 1' in sysctl.stdout.splitlines(),
                 'Missing OpenClash Neo memory setting in the firmware')
         paths = subprocess.check_output(['unsquashfs', '-ls', fs], text=True)
+        require('/etc/rc.button/rfkill' not in paths and '/etc/rc.button/reset' in paths,
+                'Expected the reset button without a wireless switch')
         bad = re.findall(r'^.*(?:/(?:ath11k|ath10k|iw|wifi|wpad|hostapd|wpa_supplicant|11-ath11k-caldata|11_fix_wifi_mac)(?:/|$)|/(?:ath11k\w*|mac80211|cfg80211)\.ko).*$', paths, re.M)
         bad += re.findall(r'^.*(?:/libiwinfo[^/]*|/rpcd/iwinfo\.so|/view/(?:network/wireless|status/(?:wireless|channel_analysis|include/60_wifi))\.js)(?:\.gz)?$', paths, re.M)
         require(not bad, f'Wireless files: {bad[:10]}')
@@ -130,6 +164,10 @@ def verify(folder):
 
 if __name__ == '__main__':
     check_config(Path('.config').read_text())
+    for source, dest in [('kernel.config', 'env/kernel-config'),
+                         ('files/etc/sysctl.d/99-openclash-neo.conf', 'files/etc/sysctl.d/99-openclash-neo.conf')]:
+        require(Path(dest).is_file() and Path(dest).read_bytes() == (Path('arthur') / source).read_bytes(),
+                f'Missing or stale {dest}. Run bash arthur/prepare.sh first.')
     if len(sys.argv) > 1:
         kernel_configs = list(Path('build_dir').glob(
             'target-*/linux-qualcommax_ipq60xx/linux-6.12.*/.config'))
